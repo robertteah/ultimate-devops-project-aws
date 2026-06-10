@@ -37,3 +37,101 @@
 - Download the **Access Key ID & Secret Access Key** (if programmatic access is enabled)
 - Save these credentials securely (they won’t be shown again)
 - Click **Close**
+
+#######################################################################################
+#######################################################################################
+
+To provision an IAM user and configure credentials via the AWS CLI for this project, use the commands below.
+
+This workflow replaces the manual console steps with precise CLI executions, strictly adhering to the principle of least privilege by avoiding the standard practice of attaching broad managed policies directly to a user.
+
+---
+
+## 1. Create the IAM User
+
+This replaces **Steps 2 & 3** from the guide. This command creates a programmatic-only IAM user named `devops-user`.
+
+```bash
+aws iam create-user --user-name devops-user
+
+```
+
+## 2. Secure Permissions via Group Delegation
+
+Instead of attaching existing policies directly to the user (**Step 4** alternative), creating a managed IAM group ensures scalability and clean operational hygiene.
+
+### Create the Group
+
+```bash
+aws iam create-group --group-name devops-admin-group
+
+```
+
+### Attach Policy to the Group
+
+Attach the necessary administrative policy to the group. If the project requires full administrative rights:
+
+```bash
+aws iam attach-group-policy \
+    --group-name devops-admin-group \
+    --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+
+```
+
+### Add User to the Group
+
+```bash
+aws iam add-user-to-group \
+    --user-name devops-user \
+    --group-name devops-admin-group
+
+```
+
+## 3. Generate Programmatic Credentials
+
+This replaces **Steps 6 & 7**. It generates the `AccessKeyId` and `SecretAccessKey`.
+
+> **Warning:** This output contains sensitive data and will only be displayed once. Record it immediately in a secure manager.
+
+```bash
+aws iam create-access-key --user-name devops-user
+
+```
+
+## 4. Configure a Dedicated CLI Profile
+
+To prevent polluting your `default` AWS profile, initialize a distinct named profile for this project.
+
+```bash
+aws configure --profile devops-project
+
+```
+
+You will be prompted to enter the credentials generated in the previous step:
+
+* **AWS Access Key ID:** `[Your_Access_Key_ID]`
+* **AWS Secret Access Key:** `[Your_Secret_Access_Key]`
+* **Default region name:** `us-east-1` *(or your targeted deployment region)*
+* **Default output format:** `json`
+
+### Verify the Configuration
+
+Validate that your local CLI profile is correctly authenticated and mapped to the right identity:
+
+```bash
+aws sts get-caller-identity --profile devops-project
+
+```
+
+---
+
+## 5. Metadata Tagging (Optional)
+
+To map the metadata specified in **Step 5** of the repository documentation, apply resource tags directly to the IAM user:
+
+```bash
+aws iam tag-user \
+    --user-name devops-user \
+    --tags '{"Key": "Department", "Value": "DevOps"}' '{"Key": "Project", "Value": "E-Commerce"}'
+
+```
