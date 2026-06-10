@@ -213,3 +213,125 @@ Once the instance status shifts to `running`, establish the connection using the
 ssh -i devops-project-key.pem ubuntu@YOUR_PUBLIC_IP
 
 ```
+
+################################################################################
+################################################################################
+
+If you are testing this locally using **Floci** (the lightweight local AWS emulator), you can bypass almost all the infrastructure friction, real-world network dependencies, and AWS fees.
+
+Because Floci emulates AWS APIs locally (by default on port `4566`), we don't need to check for real internet configurations or wait for actual AWS hardware provisioning. However, we do need to pass a dummy region, specify the local endpoint, and handle how Floci handles networking.
+
+---
+
+## 1. Configure the CLI for Floci
+
+Floci requires zero authentication, but the AWS CLI still expects a credential format to execute. Set dummy credentials and target a default region.
+
+```bash
+aws configure set aws_access_key_id mock_key --profile floci-dev
+aws configure set aws_secret_access_key mock_secret --profile floci-dev
+aws configure set region us-east-1 --profile floci-dev
+
+```
+
+To save you from typing `--endpoint-url http://localhost:4566` on every single line, create an alias in your current terminal session:
+
+```bash
+alias aws-local="aws --endpoint-url=http://localhost:4566 --profile floci-dev"
+
+```
+
+---
+
+## 2. Emulating Part 2 Network Discovery
+
+Floci provisions standard default networking resources out-of-the-box. Run these to collect the local mock IDs:
+
+### Get Mock VPC ID
+
+```bash
+aws-local ec2 describe-vpcs --query "Vpcs[0].VpcId" --output text
+
+```
+
+### Get Mock Subnet ID
+
+Using the VPC ID returned above:
+
+```bash
+aws-local ec2 describe-subnets --filters "Name=vpc-id,Values=YOUR_MOCK_VPC_ID" --query "Subnets[0].SubnetId" --output text
+
+```
+
+*(If Floci returns `None` here because it's a completely fresh local state, run `aws-local ec2 create-default-vpc` to populate the mock subnets instantly).*
+
+---
+
+## 3. Create Security Group & Keys (Local)
+
+### Create Security Group
+
+```bash
+aws-local ec2 create-security-group \
+    --group-name floci-project-sg \
+    --description "Local DevOps Security Group" \
+    --vpc-id YOUR_MOCK_VPC_ID \
+    --query "GroupId" \
+    --output text
+
+```
+
+### Authorize SSH Inbound
+
+```bash
+aws-local ec2 authorize-security-group-ingress \
+    --group-id YOUR_MOCK_SG_ID \
+    --protocol tcp \
+    --port 22 \
+    --cidr 0.0.0.0/0
+
+```
+
+### Create Mock Key Pair
+
+```bash
+aws-local ec2 create-key-pair \
+    --key-name devops-project-key \
+    --query "KeyMaterial" \
+    --output text > devops-project-key.pem
+
+```
+
+---
+
+## 4. Launch the Instance in Floci
+
+Floci's EC2 engine tracks instance states locally. You can use any mock AMI ID since it does not boot a real hypervisor, but keeping the block storage configuration tests your exact command syntax.
+
+```bash
+aws-local ec2 run-instances \
+    --image-id ami-04a81a99f5ec58529 \
+    --instance-type t3.xlarge \
+    --key-name devops-project-key \
+    --security-group-ids YOUR_MOCK_SG_ID \
+    --subnet-id YOUR_MOCK_SUBNET_ID \
+    --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":30,"VolumeType":"gp3"}}]' \
+    --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=DevOps-Workstation}]' \
+    --query "Instances[0].InstanceId" \
+    --output text
+
+```
+
+---
+
+## 5. Verification
+
+Verify that Floci has recorded your instance lifecycle correctly:
+
+```bash
+aws-local ec2 describe-instances \
+    --instance-ids YOUR_MOCK_INSTANCE_ID \
+    --query "Reservations[0].Instances[0].[State.Name, PublicIpAddress]" \
+    --output text
+
+```
